@@ -1,0 +1,6 @@
+{
+  "default_preset_id": "baseline_rbf_v1",
+  "optimize": false,
+  "evaluation_primary_metric": "f1",
+  "promotion_requires_approval": true
+}

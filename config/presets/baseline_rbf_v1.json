@@ -1,0 +1,23 @@
+{
+  "preset_id": "baseline_rbf_v1",
+  "model_type": "SVC",
+  "preprocessing": {
+    "scaler": "StandardScaler"
+  },
+  "hyperparameters": {
+    "kernel": "rbf",
+    "C": 1.0,
+    "gamma": 0.1
+  },
+  "target": {
+    "column": "quality",
+    "positive_class_threshold": 7
+  },
+  "split": {
+    "test_size": 0.2,
+    "random_state": 42,
+    "stratify": true
+  },
+  "training_strategy": "batch",
+  "source_project": "DS-ADD-4-Wine-Quality-SVM"
+}

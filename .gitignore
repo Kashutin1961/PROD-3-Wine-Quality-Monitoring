@@ -33,3 +33,24 @@ temp/
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Local downloads
+/Downloads/
+
+# Generated datasets
+/data/processed/*
+!/data/processed/.gitkeep
+
+/data/splits/*
+!/data/splits/.gitkeep
+
+# Runtime artifacts
+/artifacts/runs/*
+!/artifacts/runs/.gitkeep
+
+/artifacts/registry/*
+!/artifacts/registry/.gitkeep
+
+# Model artifacts
+/models/*.joblib
+/models/*.pkl

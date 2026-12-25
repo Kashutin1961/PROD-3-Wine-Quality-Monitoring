@@ -1,0 +1,20 @@
+# Data processing
+numpy
+pandas
+scipy
+pyarrow
+
+# Machine learning
+scikit-learn
+joblib
+
+# Prediction API
+fastapi
+uvicorn
+pydantic
+
+# Monitoring
+prometheus-client
+
+# Testing
+pytest
