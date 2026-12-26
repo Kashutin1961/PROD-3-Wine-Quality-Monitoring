@@ -54,3 +54,7 @@ Thumbs.db
 # Model artifacts
 /models/*.joblib
 /models/*.pkl
+
+# Registered and candidate model artifacts
+/models/candidates/*
+
