@@ -12,6 +12,7 @@ joblib
 fastapi
 uvicorn
 pydantic
+httpx
 
 # Monitoring
 prometheus-client
