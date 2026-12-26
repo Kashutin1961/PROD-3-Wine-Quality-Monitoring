@@ -45,6 +45,7 @@ Thumbs.db
 !/data/splits/.gitkeep
 
 # Runtime artifacts
+/artifacts/comparisons/
 /artifacts/runs/*
 !/artifacts/runs/.gitkeep
 

@@ -1,0 +1,14 @@
+{
+  "policy_id": "candidate_acceptance_v1",
+  "primary_metric": "f1_score",
+  "min_f1_gain": 0.02,
+  "min_recall": 0.5,
+  "min_precision": 0.3,
+  "require_manual_approval": true,
+  "evaluation_protocol": {
+    "method": "nested_grouped_cv",
+    "outer_folds": 5,
+    "inner_folds": 3,
+    "random_state": 42
+  }
+}
