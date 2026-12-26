@@ -145,6 +145,3 @@ docker network connect prod-3-wine-quality-monitoring_default grafana
 - Каталог проекта на `/mnt/c/.../OneDrive/` может испытывать задержки синхронизации и проблемы с доступностью из WSL.
 - Доступ к API опубликован только на `127.0.0.1`; конфигурация предназначена для локальной демонстрации.
 
-## Финальная проверка и сдача
-
-Выполните `python -m pytest -q tests/`, `docker compose ps`, `python scripts/smoke_check.py` и проверьте Grafana вручную. Сохраните снимки экрана панели, состояния Prometheus target UP и терминала с тестами. Подробный список: `docs/FINAL_SUBMISSION_CHECKLIST.md`. После проверки зафиксируйте документацию в Git и убедитесь, что `git status --short` пуст.
