@@ -75,6 +75,27 @@ def _verify(candidate, expected_id=None):
         raise ValueError('Candidate model ID mismatch')
     if meta.get('status') != 'candidate' or metrics.get('status') != 'candidate_evaluated':
         raise ValueError('Candidate is not trained and evaluated')
+    if meta.get('metadata_schema_version') == 2:
+        if metrics.get('metadata_schema_version') != 2:
+            raise ValueError('V2 evaluation schema mismatch')
+        for field in ('target_version', 'feature_schema_version', 'model_artifact_sha256'):
+            if meta.get(field) != metrics.get(field):
+                raise ValueError(f'V2 metadata disagreement: {field}')
+        if meta.get('split_artifacts_sha256') != metrics.get('split_artifacts_sha256'):
+            raise ValueError('V2 split checksum disagreement')
+        if metrics.get('registration_review_required') is not True or metrics.get('promotion_performed') is not False:
+            raise ValueError('V2 requires a reviewed snapshot without promotion')
+        if metrics.get('evaluation_source') != 'v2_existing_held_out_grouped_test':
+            raise ValueError('V2 evaluation source mismatch')
+        if not isinstance(metrics.get('evaluation_metrics_sha256'), str) or not re.fullmatch(r'[0-9a-f]{64}', metrics['evaluation_metrics_sha256']):
+            raise ValueError('Invalid source evaluation checksum')
+        source_metrics = candidate / 'source_evaluation_metrics.json'
+        if not source_metrics.is_file() or _sha(source_metrics) != metrics['evaluation_metrics_sha256']:
+            raise ValueError('V2 source evaluation integrity failure')
+        if not isinstance(meta.get('preset_sha256'), str) or not re.fullmatch(r'[0-9a-f]{64}', meta['preset_sha256']):
+            raise ValueError('Invalid preset checksum')
+    elif meta.get('metadata_schema_version') is not None:
+        raise ValueError('Unsupported metadata schema')
     if meta.get('model_artifact') != 'model.joblib':
         raise ValueError('Unexpected model artifact name')
     for field in ('model_version', 'preset_version', 'dataset_version', 'split_version'):
@@ -103,7 +124,10 @@ def register_candidate(source_dir, registry_root=Path('artifacts/registry')):
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix='.register-', dir=target.parent))
     try:
-        for filename in ('model.joblib', 'training_metadata.json', 'evaluation_metrics.json'):
+        filenames = ['model.joblib', 'training_metadata.json', 'evaluation_metrics.json']
+        if meta.get('metadata_schema_version') == 2:
+            filenames.append('source_evaluation_metrics.json')
+        for filename in filenames:
             shutil.copy2(source_dir / filename, staging / filename)
         _verify(staging, model_id)
         staging.rename(target)
@@ -139,6 +163,8 @@ def promote_model(model_id, reason, registry_root=Path('artifacts/registry'), ap
     root = Path(registry_root)
     model_id = _id(model_id)
     meta, metrics = _verify(_candidate(root, model_id), model_id)
+    if meta.get('metadata_schema_version') == 2:
+        raise PermissionError('V2 promotion blocked pending approved comparable evaluation policy')
     previous = get_active(root)
     if previous and previous['model_version'] == model_id:
         raise ValueError('Model is already active')
