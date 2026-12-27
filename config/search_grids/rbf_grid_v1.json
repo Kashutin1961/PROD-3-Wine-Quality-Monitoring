@@ -1,0 +1,21 @@
+{
+  "search_grid_version": "rbf_grid_v1",
+  "model_type": "SVC",
+  "scoring": "f1",
+  "parameters": {
+    "classifier__C": [
+      0.1,
+      1.0,
+      10.0
+    ],
+    "classifier__gamma": [
+      0.01,
+      0.1,
+      1.0
+    ],
+    "classifier__class_weight": [
+      null,
+      "balanced"
+    ]
+  }
+}

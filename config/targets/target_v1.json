@@ -1,0 +1,10 @@
+{
+  "target_version": "target_v1",
+  "source_column": "quality",
+  "operator": ">=",
+  "threshold": 7,
+  "positive_class": 1,
+  "negative_class": 0,
+  "positive_label": "good wine",
+  "negative_label": "bad wine"
+}
