@@ -11,7 +11,9 @@ EVIDENCE = dict(same_control_dataset=True, independent_grouped_holdout=True,
 
 
 def test_draft_blocks_even_better_candidate():
-    result = evaluate_acceptability(load_policy(POLICY), BASE, NEW, EVIDENCE)
+    p = load_policy(POLICY)
+    p.update(status='draft_thresholds_pending', minimum_recall=None, maximum_precision_drop=None)
+    result = evaluate_acceptability(p, BASE, NEW, EVIDENCE)
     assert result['status'] == 'not_eligible'
     assert result['thresholds_pending'] and result['promotion_performed'] is False
 
@@ -49,7 +51,7 @@ def test_non_finite_metric_rejected():
 
 def test_approved_without_thresholds_rejected(tmp_path):
     p = load_policy(POLICY)
-    p['status'] = 'approved'
+    p.update(status='approved', minimum_recall=None, maximum_precision_drop=None)
     path = tmp_path / 'policy.json'
     path.write_text(json.dumps(p))
     with pytest.raises(ValueError):

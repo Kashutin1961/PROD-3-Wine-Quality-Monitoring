@@ -1,6 +1,7 @@
 """Fail-closed comparison policy for v2. Never promotes or loads models."""
 import json
 import math
+from decimal import Decimal
 from pathlib import Path
 
 METRICS = ('accuracy', 'precision', 'recall', 'f1_score')
@@ -69,7 +70,7 @@ def evaluate_acceptability(policy, baseline, candidate, evidence):
         'uncertainty_reviewed': evidence['uncertainty_reviewed'],
         'f1_improved': c['f1_score'] > b['f1_score'],
         'recall_floor': policy['minimum_recall'] is not None and c['recall'] >= policy['minimum_recall'],
-        'precision_drop': policy['maximum_precision_drop'] is not None and b['precision'] - c['precision'] <= policy['maximum_precision_drop'],
+        'precision_drop': policy['maximum_precision_drop'] is not None and Decimal(str(b['precision'])) - Decimal(str(c['precision'])) <= Decimal(str(policy['maximum_precision_drop'])),
     }
     ready = policy['status'] == 'approved' and all(checks.values())
     return {
