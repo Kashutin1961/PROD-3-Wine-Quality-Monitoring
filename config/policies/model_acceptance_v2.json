@@ -1,0 +1,16 @@
+{
+  "policy_id": "model_acceptance_v2",
+  "policy_schema_version": 1,
+  "status": "draft_thresholds_pending",
+  "primary_metric": "f1_score",
+  "positive_label": 1,
+  "minimum_recall": null,
+  "maximum_precision_drop": null,
+  "require_f1_improvement": true,
+  "require_same_control_dataset": true,
+  "require_independent_grouped_holdout": true,
+  "require_compatible_target": true,
+  "require_compatible_feature_schema": true,
+  "require_uncertainty_review": true,
+  "promotion_performed": false
+}
