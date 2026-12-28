@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -141,8 +142,28 @@ def main():
             p.error('--dataset-version требует --split-version')
         if a.splits != Path('data/splits'):
             p.error('В режиме v2 --splits не используется')
-        if a.model_version == 'model_v1' or a.preset == Path('config/presets/baseline_rbf_v1.json') or a.run_dir == Path('artifacts/runs/baseline_run_001'):
-            p.error('В режиме v2 явно укажите --model-version, --preset и --run-dir')
+        required_args = (
+            '--model-version',
+            '--preset',
+            '--run-dir',
+        )
+
+        provided_args = {
+            arg.split('=', 1)[0]
+            for arg in sys.argv[1:]
+            if arg.startswith('--')
+        }
+
+        missing_args = [
+            arg for arg in required_args
+            if arg not in provided_args
+        ]
+
+        if missing_args:
+            p.error(
+                'В режиме v2 явно укажите: '
+                + ', '.join(missing_args)
+            )
         result = train_candidate_v2(a.dataset_version, a.split_version, a.preset,
                                     a.run_dir, a.model_version, a.history_root)
     print(json.dumps(result, indent=2, ensure_ascii=False))

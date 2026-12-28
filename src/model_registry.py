@@ -176,7 +176,6 @@ def promote_model(model_id, reason, registry_root=Path('artifacts/registry'), ap
         'artifact_sha256': meta['model_artifact_sha256'],
         'approved_at_utc': _now(), 'approval_reason': reason.strip(),
     }
-    # Record the intended transition before changing the active pointer.
     _append_event(root, {
         'event': 'model_promoted', 'previous_model_version': previous['model_version'] if previous else None,
         'model_version': model_id, 'reason': reason.strip(),
@@ -184,6 +183,48 @@ def promote_model(model_id, reason, registry_root=Path('artifacts/registry'), ap
         'new_preset': meta['preset_version'], 'metrics': {k: metrics[k] for k in REQUIRED_METRICS},
     })
     _atomic_json(root / 'active_model.json', pointer)
+    return pointer
+
+
+def bootstrap_model(model_id, reason, registry_root=Path('artifacts/registry'), approve=False):
+    """Activate the first registered model only, with explicit approval.
+
+    Single-writer operation. The exclusive pointer creation prevents overwriting
+    an existing active model; the audit record is appended after creation.
+    """
+    if not approve:
+        raise PermissionError('Bootstrap requires --approve')
+    if not isinstance(reason, str) or len(reason.strip()) < 12:
+        raise ValueError('Provide a meaningful approval reason (12+ characters)')
+    root = Path(registry_root)
+    model_id = _id(model_id)
+    pointer_path = root / 'active_model.json'
+    if pointer_path.exists() or pointer_path.is_symlink():
+        raise FileExistsError('Active model already exists; bootstrap is forbidden')
+    meta, metrics = _verify(_candidate(root, model_id), model_id)
+    pointer = {
+        'model_version': model_id,
+        'preset_version': meta['preset_version'],
+        'dataset_version': meta['dataset_version'],
+        'split_version': meta['split_version'],
+        'artifact_sha256': meta['model_artifact_sha256'],
+        'approved_at_utc': _now(),
+        'approval_reason': reason.strip(),
+        'activation_type': 'bootstrap',
+    }
+    fd = os.open(pointer_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+        json.dump(pointer, stream, indent=2, ensure_ascii=False)
+        stream.write('\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    _append_event(root, {
+        'event': 'model_bootstrapped',
+        'previous_model_version': None,
+        'model_version': model_id,
+        'reason': reason.strip(),
+        'metrics': {k: metrics[k] for k in REQUIRED_METRICS},
+    })
     return pointer
 
 
@@ -202,7 +243,7 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     reg = commands.add_parser('register')
     reg.add_argument('--source', type=Path, required=True)
-    for name in ('promote', 'rollback'):
+    for name in ('promote', 'rollback', 'bootstrap'):
         sub = commands.add_parser(name)
         sub.add_argument('--model-id', required=True)
         sub.add_argument('--reason', required=True)
@@ -215,6 +256,8 @@ def main():
         result = promote_model(args.model_id, args.reason, args.registry, args.approve)
     elif args.command == 'rollback':
         result = rollback_model(args.model_id, args.reason, args.registry, args.approve)
+    elif args.command == 'bootstrap':
+        result = bootstrap_model(args.model_id, args.reason, args.registry, args.approve)
     else:
         result = get_active(args.registry)
     print(json.dumps(result, indent=2))
