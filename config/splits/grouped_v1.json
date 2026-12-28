@@ -1,0 +1,8 @@
+{
+  "split_version": "grouped_v1",
+  "strategy": "grouped",
+  "test_size": 0.2,
+  "random_state": 42,
+  "grouping": "identical_feature_vectors",
+  "stratification": true
+}
