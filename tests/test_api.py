@@ -26,7 +26,7 @@ def test_api_active_model_and_metrics(tmp_path, monkeypatch):
               'dataset_version': 'dataset_v1', 'split_version': 'grouped_v1'}
     (root / 'active_model.json').write_text(json.dumps({**common, 'artifact_sha256': checksum}))
     (folder / 'training_metadata.json').write_text(json.dumps({**common,
-        'model_artifact': 'model.joblib', 'model_artifact_sha256': checksum}))
+        'model_artifact': 'model.joblib', 'model_artifact_sha256': checksum, 'status': 'candidate'}))
     (folder / 'evaluation_metrics.json').write_text(json.dumps({**common,
         'status': 'candidate_evaluated', 'accuracy': 0.76, 'precision': 0.35,
         'recall': 0.86, 'f1_score': 0.50}))

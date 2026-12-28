@@ -29,7 +29,7 @@ def test_v2_registration_without_promotion(tmp_path):
     assert register_candidate(source,registry)['status']=='registered_candidate'
     assert get_active(registry) is None
     with pytest.raises(FileExistsError): register_candidate(source,registry)
-    with pytest.raises(PermissionError,match='V2 promotion blocked'):
+    with pytest.raises(PermissionError,match='use bootstrap'):
         promote_model('model_v3','Approved after manual review',registry,approve=True)
     assert get_active(registry) is None
 

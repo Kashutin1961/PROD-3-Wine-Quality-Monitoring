@@ -1,4 +1,4 @@
-"""Local, auditable model registry. No model deserialization is performed.
+"""Local, auditable model registry. Only promotion preflight loads trusted models.
 
 The registry is single-writer only. Keep its generated state outside Git.
 """
@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import tempfile
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -150,24 +151,65 @@ def get_active(registry_root=Path('artifacts/registry')):
         return None
     active = _read(pointer)
     model_id = _id(active['model_version'])
-    _verify(_candidate(root, model_id), model_id)
+    meta, _ = _verify(_candidate(root, model_id), model_id)
+    for field in ('model_version', 'preset_version', 'dataset_version', 'split_version'):
+        if active.get(field) != meta[field]:
+            raise ValueError(f'Inconsistent active pointer: {field}')
+    if active.get('artifact_sha256') != meta['model_artifact_sha256']:
+        raise ValueError('Active pointer checksum mismatch')
     return active
 
 
-def promote_model(model_id, reason, registry_root=Path('artifacts/registry'), approve=False):
-    """Explicit approval required; never silently replace the active model."""
-    if not approve:
-        raise PermissionError('Promotion requires --approve')
+def _transition(model_id, reason, registry_root, approve, *, force=False,
+                operator=None, comparison_report=None, attestation=None,
+                operation='promote'):
+    from src.model_loading import load_candidate_model
+    from src.promotion_policy import assess_promotion
+
+    if approve is not True:
+        raise PermissionError(f'{operation.capitalize()} requires --approve')
+    if type(force) is not bool:
+        raise ValueError('force must be boolean')
     if not isinstance(reason, str) or len(reason.strip()) < 12:
         raise ValueError('Provide a meaningful approval reason (12+ characters)')
+    if operator is not None and (not isinstance(operator, str) or not operator.strip()):
+        raise ValueError('Operator identifier must be nonempty')
     root = Path(registry_root)
     model_id = _id(model_id)
-    meta, metrics = _verify(_candidate(root, model_id), model_id)
-    if meta.get('metadata_schema_version') == 2:
-        raise PermissionError('V2 promotion blocked pending approved comparable evaluation policy')
+    candidate = _candidate(root, model_id)
+    meta, metrics = _verify(candidate, model_id)
     previous = get_active(root)
-    if previous and previous['model_version'] == model_id:
+    if previous is None:
+        raise PermissionError('No active model; use bootstrap for initial activation')
+    if previous['model_version'] == model_id:
         raise ValueError('Model is already active')
+    if operation == 'rollback':
+        events = [_read_event(line) for line in (root / 'model_history.jsonl').read_text(encoding='utf-8').splitlines()]
+        if not any(e.get('event') in ('model_promoted', 'model_bootstrapped', 'model_rollback')
+                   and (e.get('model_version') == model_id and
+                        e.get('artifact_sha256', meta['model_artifact_sha256']) == meta['model_artifact_sha256']
+                        or e.get('previous_model_version') == model_id and
+                        e.get('previous_artifact_sha256', meta['model_artifact_sha256']) == meta['model_artifact_sha256'])
+                   for e in events):
+            raise ValueError('Rollback requires a previously active model; use promote for a new candidate')
+    # These checks are never bypassed, even with --force.
+    if meta.get('metadata_schema_version') == 2:
+        original = _read(candidate / 'source_evaluation_metrics.json')
+        for field in (*REQUIRED_METRICS, 'model_version', 'preset_version', 'dataset_version',
+                      'split_version', 'target_version', 'feature_schema_version',
+                      'model_artifact_sha256', 'split_artifacts_sha256', 'metadata_schema_version', 'status'):
+            if original.get(field) != metrics.get(field):
+                raise ValueError(f'V2 evaluation snapshot disagreement: {field}')
+    load_candidate_model(candidate / 'model.joblib', meta)
+    advice = assess_promotion(previous, meta, metrics,
+                              comparison_report=comparison_report, attestation=attestation)
+    if not advice['quality_policy_passed'] and not force:
+        raise PermissionError('Quality override requires --force: ' + '; '.join(advice['warnings']))
+    # Single writer only; recheck active pointer and candidate after preflight.
+    if get_active(root) != previous or _verify(candidate, model_id) != (meta, metrics):
+        raise ValueError('Registry changed during promotion; retry after review')
+    transition_id = uuid.uuid4().hex
+    approval_type = 'manual_override' if not advice['quality_policy_passed'] else 'manual_policy_passed'
     pointer = {
         'model_version': model_id,
         'preset_version': meta['preset_version'],
@@ -175,15 +217,43 @@ def promote_model(model_id, reason, registry_root=Path('artifacts/registry'), ap
         'split_version': meta['split_version'],
         'artifact_sha256': meta['model_artifact_sha256'],
         'approved_at_utc': _now(), 'approval_reason': reason.strip(),
+        'activation_type': operation, 'transition_id': transition_id,
+        'approval_type': approval_type, 'force': force,
+        'operator': operator.strip() if operator else None,
+        'quality_policy_passed': advice['quality_policy_passed'],
     }
-    _append_event(root, {
-        'event': 'model_promoted', 'previous_model_version': previous['model_version'] if previous else None,
-        'model_version': model_id, 'reason': reason.strip(),
-        'old_preset': previous['preset_version'] if previous else None,
-        'new_preset': meta['preset_version'], 'metrics': {k: metrics[k] for k in REQUIRED_METRICS},
-    })
-    _atomic_json(root / 'active_model.json', pointer)
+    details = {
+        'transition_id': transition_id, 'operation': operation,
+        'previous_model_version': previous['model_version'],
+        'previous_artifact_sha256': previous['artifact_sha256'],
+        'model_version': model_id, 'artifact_sha256': meta['model_artifact_sha256'],
+        'reason': reason.strip(), 'operator': pointer['operator'],
+        'approval_type': approval_type, 'force': force, 'technical_checks_passed': True,
+        'old_preset': previous['preset_version'], 'new_preset': meta['preset_version'],
+        'metrics': {k: metrics[k] for k in REQUIRED_METRICS}, **advice,
+    }
+    _append_event(root, {'event': 'model_transition_intended', **details})
+    try:
+        _atomic_json(root / 'active_model.json', pointer)
+    except Exception:
+        _append_event(root, {'event': 'model_transition_failed', **details})
+        raise
+    try:
+        _append_event(root, {'event': 'model_rollback' if operation == 'rollback' else 'model_promoted', **details})
+    except OSError as exc:
+        raise RuntimeError('Pointer already updated; audit completion failed. Inspect active pointer and intent before retrying.') from exc
     return pointer
+
+
+def _read_event(line):
+    return json.loads(line)
+
+
+def promote_model(model_id, reason, registry_root=Path('artifacts/registry'), approve=False,
+                  *, force=False, operator=None, comparison_report=None, attestation=None):
+    """Explicit approval with optional quality override; never bypass integrity."""
+    return _transition(model_id, reason, registry_root, approve, force=force,
+                       operator=operator, comparison_report=comparison_report, attestation=attestation)
 
 
 def bootstrap_model(model_id, reason, registry_root=Path('artifacts/registry'), approve=False):
@@ -228,13 +298,12 @@ def bootstrap_model(model_id, reason, registry_root=Path('artifacts/registry'), 
     return pointer
 
 
-def rollback_model(model_id, reason, registry_root=Path('artifacts/registry'), approve=False):
-    """Rollback is an explicitly approved promotion of a prior candidate."""
-    if not approve:
-        raise PermissionError('Rollback requires --approve')
-    result = promote_model(model_id, 'Rollback: ' + reason, registry_root, approve=True)
-    _append_event(Path(registry_root), {'event': 'model_rollback', 'model_version': model_id, 'reason': reason})
-    return result
+def rollback_model(model_id, reason, registry_root=Path('artifacts/registry'), approve=False,
+                   *, force=False, operator=None, comparison_report=None, attestation=None):
+    """Explicitly restore a previously active model, with the same checks."""
+    return _transition(model_id, reason, registry_root, approve, force=force,
+                       operator=operator, comparison_report=comparison_report,
+                       attestation=attestation, operation='rollback')
 
 
 def main():
@@ -248,18 +317,32 @@ def main():
         sub.add_argument('--model-id', required=True)
         sub.add_argument('--reason', required=True)
         sub.add_argument('--approve', action='store_true')
+        if name != 'bootstrap':
+            sub.add_argument('--force', action='store_true')
+            sub.add_argument('--operator')
+            sub.add_argument('--comparison-report', type=Path)
+            sub.add_argument('--attestation', type=Path)
     commands.add_parser('active')
     args = parser.parse_args()
     if args.command == 'register':
         result = register_candidate(args.source, args.registry)
     elif args.command == 'promote':
-        result = promote_model(args.model_id, args.reason, args.registry, args.approve)
+        result = promote_model(args.model_id, args.reason, args.registry, args.approve,
+                                 force=args.force, operator=args.operator,
+                                 comparison_report=args.comparison_report, attestation=args.attestation)
     elif args.command == 'rollback':
-        result = rollback_model(args.model_id, args.reason, args.registry, args.approve)
+        result = rollback_model(args.model_id, args.reason, args.registry, args.approve,
+                                 force=args.force, operator=args.operator,
+                                 comparison_report=args.comparison_report, attestation=args.attestation)
     elif args.command == 'bootstrap':
         result = bootstrap_model(args.model_id, args.reason, args.registry, args.approve)
     else:
         result = get_active(args.registry)
+    if args.command in ('promote', 'rollback'):
+        import sys
+        event = _read_event((args.registry / 'model_history.jsonl').read_text(encoding='utf-8').splitlines()[-1])
+        for warning in event.get('warnings', []):
+            print('WARNING: ' + warning, file=sys.stderr)
     print(json.dumps(result, indent=2))
 
 

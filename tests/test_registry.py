@@ -1,7 +1,7 @@
 import hashlib
 import json
 import pytest
-from src.model_registry import register_candidate, get_active, promote_model, rollback_model
+from src.model_registry import register_candidate, get_active, promote_model, rollback_model, bootstrap_model
 
 
 def candidate(tmp_path, model_id='model_v1'):
@@ -34,7 +34,9 @@ def test_register_and_manual_promotion(tmp_path):
     assert get_active(registry) is None
     with pytest.raises(PermissionError):
         promote_model('model_v1', 'Initial baseline approval', registry)
-    active = promote_model('model_v1', 'Initial baseline approval', registry, approve=True)
+    with pytest.raises(PermissionError, match='use bootstrap'):
+        promote_model('model_v1', 'Initial baseline approval', registry, approve=True)
+    active = bootstrap_model('model_v1', 'Initial baseline approval', registry, approve=True)
     assert active['preset_version'] == 'baseline_rbf_v1'
     assert get_active(registry)['model_version'] == 'model_v1'
     assert len((registry / 'model_history.jsonl').read_text().splitlines()) == 2

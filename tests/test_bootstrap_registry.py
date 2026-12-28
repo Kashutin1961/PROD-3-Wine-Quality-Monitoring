@@ -109,9 +109,9 @@ def test_corrupted_registered_artifact_rejected(tmp_path):
     assert not (registry / "active_model.json").exists()
 
 
-def test_regular_v2_promotion_remains_blocked(tmp_path):
+def test_regular_promotion_requires_existing_active_model(tmp_path):
     registry = _registered_v2(tmp_path)
-    with pytest.raises(PermissionError, match="V2 promotion blocked"):
+    with pytest.raises(PermissionError, match="use bootstrap"):
         promote_model("model_v1", "Isolated first model approval", registry, approve=True)
     assert get_active(registry) is None
 

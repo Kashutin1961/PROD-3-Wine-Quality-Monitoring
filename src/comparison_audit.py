@@ -2,6 +2,7 @@
 
 This does not establish historical independence, deserialize models, or promote.
 """
+import hashlib
 import json
 
 import pandas as pd
@@ -17,7 +18,10 @@ def build_audit(evidence_manifest, comparison_manifest, y, baseline_pred,
                 candidate_pred, groups, policy_path, *, iterations=1000, seed=42):
     """Fail closed on inconsistent identities; retain rejection reasons."""
     evidence = verify_evidence(evidence_manifest)
+    policy_bytes = Path(policy_path).read_bytes()
     policy = load_policy(policy_path)
+    if Path(policy_path).read_bytes() != policy_bytes:
+        raise ValueError("Policy changed while being read")
     report = compare_predictions(y, baseline_pred, candidate_pred, groups,
                                  comparison_manifest, policy, iterations=iterations, seed=seed)
     try:
@@ -47,6 +51,7 @@ def build_audit(evidence_manifest, comparison_manifest, y, baseline_pred,
         reasons.append('Independent control provenance and selection history require external attestation')
     return {
         'report_type': 'comparison_audit_v2',
+        'policy_sha256': hashlib.sha256(policy_bytes).hexdigest(),
         'created_at_utc': datetime.now(timezone.utc).isoformat(),
         'status': status,
         'reasons': reasons,

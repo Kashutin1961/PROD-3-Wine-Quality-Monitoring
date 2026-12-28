@@ -60,7 +60,7 @@ def test_unapproved_candidate_rejected(registry):
     obj = json.loads(path.read_text())
     obj['status'] = 'screening_only'
     _write(path, obj)
-    with pytest.raises(ValueError, match='not fully evaluated'):
+    with pytest.raises(ValueError, match='not trained and evaluated'):
         load_active_model(registry)
 
 
@@ -69,7 +69,7 @@ def test_inconsistent_metadata_rejected(registry):
     obj = json.loads(path.read_text())
     obj['dataset_version'] = 'dataset_v2'
     _write(path, obj)
-    with pytest.raises(ValueError, match='Inconsistent'):
+    with pytest.raises(ValueError, match='disagreement'):
         load_active_model(registry)
 
 

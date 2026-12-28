@@ -2,14 +2,11 @@
 
 Run from project root: uvicorn api.main:app --host 127.0.0.1 --port 8000
 """
-import hashlib
-import json
 import os
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
@@ -17,6 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from prometheus_client import Counter, Gauge, Histogram, generate_latest, CONTENT_TYPE_LATEST
 
 from src.validation import FEATURE_COLUMNS, validate_features
+from src.model_loading import load_candidate_model, predict_binary
+from src.model_registry import get_active, _verify, _candidate
 
 REGISTRY_ENV = 'WINE_MODEL_REGISTRY'
 
@@ -48,37 +47,14 @@ class WineFeatures(BaseModel):
         return frame
 
 
-def sha256_file(path):
-    h = hashlib.sha256()
-    with Path(path).open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            h.update(block)
-    return h.hexdigest()
-
-
 def load_active_model(root: Path):
     root = Path(root)
-    pointer_path = root / 'active_model.json'
-    pointer = json.loads(pointer_path.read_text(encoding='utf-8'))
-    model_id = pointer['model_version']
-    if not isinstance(model_id, str) or not model_id.replace('_', '').replace('-', '').isalnum():
-        raise ValueError('Invalid active model identifier')
-    folder = root / 'candidates' / model_id
-    meta = json.loads((folder / 'training_metadata.json').read_text(encoding='utf-8'))
-    evaluation = json.loads((folder / 'evaluation_metrics.json').read_text(encoding='utf-8'))
-    for field in ('model_version', 'preset_version', 'dataset_version', 'split_version'):
-        if meta[field] != evaluation[field] or pointer[field] != meta[field]:
-            raise ValueError(f'Inconsistent model metadata: {field}')
-    if meta.get('model_artifact') != 'model.joblib' or evaluation.get('status') != 'candidate_evaluated':
-        raise ValueError('Active candidate is not fully evaluated')
-    path = folder / 'model.joblib'
-    checksum = sha256_file(path)
-    if checksum != meta['model_artifact_sha256'] or checksum != pointer['artifact_sha256']:
-        raise ValueError('Model checksum mismatch')
-    # joblib uses pickle; only load locally generated, trusted registry artifacts.
-    model = joblib.load(path)
-    if not hasattr(model, 'predict'):
-        raise ValueError('Registered artifact cannot predict')
+    pointer = get_active(root)
+    if pointer is None:
+        raise FileNotFoundError('No active model pointer')
+    folder = _candidate(root, pointer['model_version'])
+    meta, evaluation = _verify(folder, pointer['model_version'])
+    model = load_candidate_model(folder / 'model.joblib', meta)
     return model, pointer, evaluation
 
 
@@ -111,9 +87,7 @@ def health(request: Request):
 def predict(wine: WineFeatures, request: Request):
     started = time.perf_counter()
     try:
-        prediction = int(request.app.state.model.predict(wine.as_frame())[0])
-        if prediction not in (0, 1):
-            raise ValueError('Unexpected prediction class')
+        prediction = int(predict_binary(request.app.state.model, wine.as_frame())[0])
         REQUESTS.labels(result='success').inc()
         return {'prediction': prediction, 'label': 'good wine' if prediction else 'bad wine',
                 'model_version': request.app.state.pointer['model_version']}
