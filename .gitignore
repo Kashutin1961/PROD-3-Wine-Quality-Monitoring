@@ -59,3 +59,7 @@ Thumbs.db
 # Registered and candidate model artifacts
 /models/candidates/*
 
+
+# Local historical documentation
+/archive/docs/
+/archive/backups/
